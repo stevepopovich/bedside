@@ -1,11 +1,21 @@
+import { discover } from './onboarding.js'
 import { DurableObject } from 'cloudflare:workers'
 import { sides, wholeBed, valid, orion } from './core.js'
 const reply = (value, status = 200) =>
   Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } })
 const bed = (env) => env.BED.getByName('bed-v1')
+function configured(env) {
+  return (
+    env.ORION_API_KEY &&
+    env.ACCESS?.length >= 16 &&
+    env.ACCESS !== env.ORION_API_KEY &&
+    !env.ACCESS.startsWith('os_') &&
+    env.ACCESS.trim() === env.ACCESS
+  )
+}
 export default {
   async scheduled(_, env) {
-    if (env.CONFIG) await bed(env).run(null, true)
+    if (configured(env)) await bed(env).run(null, true)
   },
   async fetch(req, env) {
     const url = new URL(req.url)
@@ -19,28 +29,40 @@ export default {
       )
       return new Response(res.body, { status: res.status, headers })
     }
+    if (!configured(env))
+      return reply(
+        {
+          error:
+            'In Cloudflare, set ORION_API_KEY and a separate ACCESS password of at least 16 characters. Save and redeploy.',
+        },
+        503,
+      )
     const token = req.headers.get('Authorization')
-    if (
-      !env.ACCESS ||
-      !env.CONFIG ||
-      !token ||
-      token !== 'Bearer ' + env.ACCESS
-    )
-      return reply({}, 401)
+    if (!token || token !== 'Bearer ' + env.ACCESS) return reply({}, 401)
     if (req.method === 'GET') return reply(await bed(env).run(null, false))
     if (req.method !== 'POST' || req.headers.get('Origin') !== url.origin)
       return reply({}, 403)
     const a = await req.json().catch(() => null)
-    if (!valid(a, JSON.parse(env.CONFIG))) return reply({}, 400)
-    return reply(await bed(env).run(a, true))
+    if (!a || typeof a !== 'object') return reply({}, 400)
+    const result = await bed(env).run(a, true)
+    return result?.invalid ? reply({}, 400) : reply(result)
   },
 }
 export class Bed extends DurableObject {
   // Serialize phone actions with the minute tick so an old read cannot undo a manual override.
   async run(action, tick) {
     return this.ctx.blockConcurrencyWhile(async () => {
-      const cfg = JSON.parse(this.env.CONFIG)
       const store = this.ctx.storage
+      const cfg = this.env.CONFIG
+        ? JSON.parse(this.env.CONFIG)
+        : await store.get('configured')
+      if (!cfg) {
+        if (tick && !action) return null
+        if (action && typeof action.activate !== 'string')
+          return { invalid: true }
+        return discover(store, this.env.ORION_API_KEY, action?.activate)
+      }
+      if (action && !valid(action, cfg)) return { invalid: true }
       const key = cfg.device + ':whole'
       const saved = (await store.get(key)) ?? {}
       if (!tick && saved.at && Date.now() - saved.at < 90000)

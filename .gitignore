@@ -10,3 +10,4 @@ dist/
 secrets.json
 orion-week*.json
 screenshots/
+!.dev.vars.example

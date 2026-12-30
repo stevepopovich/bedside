@@ -6,7 +6,40 @@ let token = localStorage.getItem('access') || '',
   busy = false,
   data
 const sides = { zone_b: 'Left', zone_a: 'Right' }
+function setup() {
+  cards.replaceChildren()
+  $('#account').hidden = false
+  $('#stamp').textContent = ''
+  notice.textContent = ''
+  const panel = document.createElement('article')
+  panel.innerHTML =
+    '<small>FIRST-TIME SETUP</small><h2>Connect your bed</h2><p role="status"></p>'
+  panel.querySelector('p').textContent = data.message
+  const button = document.createElement('button')
+  if (data.ticket) {
+    const targets = document.createElement('header')
+    targets.textContent =
+      'Left ' + data.targets.zone_b + '°F · Right ' + data.targets.zone_a + '°F'
+    const hint = document.createElement('p')
+    hint.textContent =
+      'Either sensor starts both sides. Shutoff follows 10 empty minutes. Review Orion schedules and alarms to avoid conflicts. Bedside leaves them unchanged.'
+    panel.append(targets, hint)
+    button.textContent = 'Enable automation'
+    button.onclick = () => request({ activate: data.ticket })
+  } else {
+    button.textContent = 'Check again'
+    button.onclick = () => request()
+    $('#stamp').textContent = 'Checking again in 15 seconds'
+    retry = setTimeout(() => {
+      if (!document.hidden && data?.setup) request()
+    }, 15000)
+  }
+  panel.append(button)
+  cards.append(panel)
+}
+let retry
 function draw() {
+  if (data.setup) return setup()
   const focus = document.activeElement?.id
   cards.replaceChildren()
   notice.textContent = data.demo ? 'Demo · Simulated bed and temperatures' : ''
@@ -98,6 +131,7 @@ function lock() {
 }
 async function request(action) {
   if (busy) return
+  clearTimeout(retry)
   busy = true
   cards.inert = true
   const current = token
@@ -117,9 +151,18 @@ async function request(action) {
       lock()
       return
     }
+    if (r.status === 503) {
+      lock()
+      notice.textContent = (await r.json()).error
+      return
+    }
     if (!r.ok) throw Error()
     const next = await r.json()
     if (current !== token) return
+    if (next.activated) {
+      busy = false
+      return await request()
+    }
     data = next
     if (token && !data.demo) localStorage.setItem('access', token)
     form.hidden = true
@@ -142,7 +185,7 @@ form.onsubmit = (e) => {
 $('#account button').onclick = lock
 $('#skip').onclick = () => request({ skip: 1 })
 setInterval(() => {
-  if (form.hidden && !document.hidden) request()
+  if (form.hidden && !document.hidden && !data?.setup) request()
 }, 30000)
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && form.hidden) request()

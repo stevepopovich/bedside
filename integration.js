@@ -26,7 +26,7 @@ const mf = new Miniflare(
         durableObjects: { BED: { className: 'Bed', useSQLite: true } },
         bindings: {
           CONFIG: JSON.stringify(cfg),
-          ACCESS: 'test',
+          ACCESS: 'test-access-key-123',
           ORION_API_KEY: 'fixture',
         },
         outboundService: async (req) => {
@@ -53,7 +53,7 @@ try {
   const api = (body, origin = 'https://bed.test') =>
     mf.dispatchFetch(url, {
       method: body ? 'POST' : 'GET',
-      headers: { Origin: origin, Authorization: 'Bearer test' },
+      headers: { Origin: origin, Authorization: 'Bearer test-access-key-123' },
       body: body && JSON.stringify(body),
     })
   assert.equal((await mf.dispatchFetch(url)).status, 401)

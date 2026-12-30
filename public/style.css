@@ -192,3 +192,11 @@ section {
 header h2 {
   font-size: 18px;
 }
+article small + h2 {
+  margin-top: 12px;
+}
+article > button {
+  width: 100%;
+  background: #8addff;
+  color: #0a1b2c;
+}

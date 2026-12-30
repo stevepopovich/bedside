@@ -2,7 +2,27 @@
 
 Bedside turns on both sides of an Orion Sleep bed when either sensor detects someone. Each side holds its own saved temperature. A Cloudflare Worker checks the bed once a minute, so the automation runs even when your phone is off.
 
-<img src="docs/demo.png" alt="Bedside phone interface with simulated occupancy, shared power and two temperature controls" width="300">
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/stevepopovich/bedside)
+
+## Set up from your phone or computer
+
+You need one two-zone Orion bed, a Cloudflare account and a GitHub or GitLab account. Everything runs in your own Cloudflare account. No terminal or home server is needed.
+
+1. **Prepare the bed.** Set your preferred temperatures in Orion, turn both sides off and leave the hub online. Create a [personal Orion API key](https://docs.orionsleep.com/api-keys) and copy it while it’s visible.
+2. **Tap Deploy to Cloudflare above.** Sign in, connect your Git account and let Cloudflare create your copy. Enter the two secrets below and deploy. Keep the default build settings.
+3. **Open your new `workers.dev` link.** Enter the password you chose for `ACCESS`. Leave the bed empty while Bedside finds the bed and checks both sensors.
+4. **Confirm the temperatures.** Review any Orion schedules, alarms and automatic adjustments that might change the temperature. Bedside leaves them unchanged. Tap **Enable automation** and save the page to your phone’s home screen.
+
+| Cloudflare secret | What to enter |
+| --- | --- |
+| `ORION_API_KEY` | The key you copied from Orion. Enter it only in your own Cloudflare secrets. |
+| `ACCESS` | A new, separate password for Bedside. Use a password manager to generate and save at least 16 random letters and digits. |
+
+**Missing a prompt?** Open your Worker in Cloudflare, go to **Settings → Variables and Secrets**, add the two values as **Secret**, then deploy again. Keep both out of GitHub. Anyone with the app password can see occupancy and control the bed.
+
+Cloudflare may take [up to 15 minutes](https://developers.cloudflare.com/workers/configuration/cron-triggers/) to start the automatic checks. The first-run screen only reads Orion until you confirm. If you rely on Orion alarms, arrange another alarm before disabling any schedules.
+
+<img src="docs/first-run.png" alt="Confirm the two starting temperatures before enabling automation" width="280"> <img src="docs/demo.png" alt="Simulated whole-bed controls and separate temperature targets" width="280">
 
 ## How it works
 
@@ -16,7 +36,11 @@ Bedside turns on both sides of an Orion Sleep bed when either sensor detects som
 
 The controls use Fahrenheit. Left and right are viewed from the foot of the bed. Sensor overlap makes individual occupancy unreliable, so power is shared. The Worker stores the targets and current session in a Durable Object.
 
-## Try the simulator
+## Optional developer setup
+
+The steps below are for local testing and manual deployment. Skip them if you used the button.
+
+### Try the simulator
 
 Use Node.js 24 and npm. The demo runs on your computer with simulated readings. It needs no account or API key.
 
@@ -29,7 +53,7 @@ npm start
 
 Open [the demo](http://127.0.0.1:8743/) and try leaving both sides empty. Use **+1 min** to advance the timer.
 
-## Connect your own bed
+### Deploy from the command line
 
 1. Set both targets in Orion, turn both sides off and leave the hub online. Setup currently expects one two-zone bed on the account.
 2. Create a [personal Orion key](https://docs.orionsleep.com/api-keys). With the bed empty, enter it on the [local setup page](http://127.0.0.1:8743/setup). Wait at least 15 seconds and check the sensors again. Setup uses read-only requests.
@@ -43,11 +67,11 @@ npx wrangler whoami
 npm run ship -- --activate
 ```
 
-**Deployment activates automatic control.** The command uploads the app and the three secrets to your Cloudflare account. Open the HTTPS address Wrangler prints. You can now stop the local simulator.
+**This command activates automatic control immediately.** The command uploads the app and the three secrets to your Cloudflare account. Open the HTTPS address Wrangler prints. You can now stop the local simulator.
 
 Unlock the app with the **ACCESS** value from your private file. On macOS, run `Copy Bedside Access.command` to copy it. Only share it with people who should see occupancy and control the bed. The browser remembers it until you tap Lock. To revoke access, replace ACCESS with a new random key and redeploy.
 
-## Verify and manage schedules
+### Verify and manage schedules with the local secrets file
 
 Set `BEDSIDE_URL` to your own trusted Worker origin before running the live checks. These tools send the app access key to that address.
 
@@ -71,3 +95,4 @@ This independent project depends on [Orion’s API](https://docs.orionsleep.com/
 - `node check-setup.js` checks setup with simulated Orion responses.
 - `npm run integration` runs the packaged Worker in a local Cloudflare emulator.
 - `node check-browser.js` tests the mobile layout with Chrome and a fresh demo server running.
+- After `npm run integration`, run `node check-onboarding.js` to test first-run activation with simulated sensors and Chrome.
