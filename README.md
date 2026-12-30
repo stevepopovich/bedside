@@ -40,13 +40,25 @@ Keep both values out of GitHub, even in a private repository. Anyone with the ap
 
 | Event | Bedside's response |
 | --- | --- |
-| Someone gets in | Start both sides at their saved targets. |
-| Someone changes a temperature | Remember it for that side across sessions. |
+| Someone gets in | Start both sides except any manually paused side. |
+| Someone changes a temperature | Use the latest target set in Orion or Bedside, even while off. |
 | Both sensors report empty | Start a 10-minute countdown. Cancel it if anyone returns. |
 | You tap Off | Keep the bed off until it has been empty for 10 minutes and someone returns, or you tap On. |
 | You tap On while the bed is empty | Preheat or cool for up to 30 minutes. Switch to normal operation on entry. |
 
-The controls use Fahrenheit. Sensor overlap makes individual occupancy unreliable, so power is shared. The Worker stores the targets and current session in a Durable Object.
+The sensors overlap, so occupancy applies to the whole bed. Bedside’s power button controls both sides. Turn off just one side in Orion to pause that side independently. When only one side is running, **All off** stops it.
+
+Bedside reads the requested temperature for each side and displays it in Fahrenheit. It sends power changes without rewriting temperatures. This means Orion schedules and automatic adjustments can also change the saved target. Disable those features in Orion if you want a constant temperature. Bedside waits during temporary thermal relief or unreliable sensor readings.
+
+### Optional power alerts
+
+1. On iPhone or iPad (iOS/iPadOS 16.4 or later), open Bedside in Safari, tap **Share → Add to Home Screen**, then launch it from that icon. On Android, open Bedside in Chrome.
+2. Unlock Bedside. Under **Power alerts**, tap **Enable notifications** and allow notifications. A test alert should arrive. Check notification permissions and Sleep Focus if you don’t see it.
+3. Repeat on each phone. Use **Send test alert** to check delivery or **Disable** to unsubscribe that device. Locking the dashboard keeps alerts active. Disable alerts before giving away a device.
+
+Each installation generates its own Web Push keys and stores subscriptions in Cloudflare. No extra secrets or notification service account are needed. Alerts may appear on your lock screen. Each phone gets one notification for changes detected together, with the side named when only one changes. Temperature edits stay silent.
+
+Alerts reflect the power state reported by Orion. The first reading sets a baseline. Quick toggles between minute checks can be missed, and outages can delay or prevent alerts. Bed automation keeps running independently of push delivery.
 
 ## Optional developer setup
 

@@ -44,19 +44,22 @@ function draw() {
   cards.replaceChildren()
   notice.textContent = data.demo ? 'Demo · Simulated bed and temperatures' : ''
   const z0 = data.zones.zone_b
-  const missing = Object.values(data.zones).some(
-    (z) => z.unavailable || z.on !== z0.on,
-  )
+  const right = data.zones.zone_a
+  const missing = Object.values(data.zones).some((z) => z.unavailable)
+  const mixed = z0.on !== right.on
+  const anyOn = z0.on || right.on
   const minutes = Math.ceil((z0.until - data.at) / 60000)
   const message = missing
     ? data.error || 'Check connection'
-    : z0.paused
-      ? 'Off for this session'
-      : minutes > 0
-        ? 'Off in ' + minutes + ' min'
-        : z0.on
-          ? 'Both sides on'
-          : 'Auto start ready'
+    : mixed
+      ? (z0.on ? 'Left' : 'Right') + ' side on'
+      : z0.paused && right.paused
+        ? 'Off for this session'
+        : minutes > 0
+          ? 'Off in ' + minutes + ' min'
+          : z0.on
+            ? 'Both sides on'
+            : 'Auto start ready'
   const bar = document.createElement('header')
   bar.className = 'whole'
   bar.innerHTML =
@@ -65,13 +68,13 @@ function draw() {
     '</h2><span>' +
     message +
     '</span></div><button id="power" aria-label="Whole bed power" aria-pressed="' +
-    !!z0.on +
+    (mixed ? 'mixed' : !!anyOn) +
     '">' +
-    (missing ? '—' : z0.on ? '⏻ On' : '⏻ Off') +
+    (missing ? '—' : mixed ? 'All off' : anyOn ? '⏻ On' : '⏻ Off') +
     '</button>'
   cards.append(bar)
   $('#power').disabled = missing
-  $('#power').onclick = () => request({ on: !z0.on })
+  $('#power').onclick = () => request({ on: !anyOn })
   for (const [id, label] of Object.entries(sides)) {
     const z = data.zones[id],
       el = document.createElement('article')
@@ -79,7 +82,9 @@ function draw() {
     el.innerHTML =
       '<header><h2>' +
       label +
-      ' side</h2><span>Now ' +
+      ' side' +
+      (mixed && !missing ? (z.on ? ' · On' : ' · Off') : '') +
+      '</h2><span>Now ' +
       (z.actual == null || missing ? '—' : z.actual + '°F') +
       '</span></header>' +
       '<section><button id="' +
@@ -108,6 +113,7 @@ function draw() {
       (data.samples[id] ? 'Leave ' : 'Enter ') + label.toLowerCase()
     toggle.onclick = () => request({ id, present: !data.samples[id] })
   }
+  if (!data.demo && $('#alerts').hidden) initAlerts()
   $('aside').hidden = !data.demo
   $('#account').hidden = !!data.demo
   $('#stamp').textContent =
@@ -121,6 +127,7 @@ function draw() {
   if (focus) document.getElementById(focus)?.focus({ preventScroll: true })
 }
 function lock() {
+  $('#alerts').hidden = true
   token = ''
   localStorage.removeItem('access')
   cards.replaceChildren()
@@ -191,3 +198,111 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden && form.hidden) request()
 })
 request()
+
+async function pushApi(op, subscription) {
+  const r = await fetch('/api/push', {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer ' + token,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ op, subscription }),
+    signal: AbortSignal.timeout(15000),
+  })
+  if (!r.ok) throw Error()
+  const response = await r.json()
+  if (response.error) throw Error()
+  return response
+}
+async function initAlerts() {
+  const panel = $('#alerts'),
+    info = $('#pushStatus'),
+    button = $('#enable'),
+    test = $('#test')
+  panel.hidden = false
+  button.hidden = test.hidden = true
+  if (
+    (/iPhone|iPad|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) &&
+    !navigator.standalone &&
+    !matchMedia('(display-mode: standalone)').matches
+  ) {
+    info.textContent =
+      'In Safari, tap Share → Add to Home Screen. Open Bedside from that icon to enable alerts.'
+    return
+  }
+  if (!(
+    'serviceWorker' in navigator &&
+    'PushManager' in window &&
+    'Notification' in window
+  )) {
+    info.textContent =
+      'This browser does not support push alerts. On iPhone, use the Home Screen app on iOS 16.4 or later.'
+    return
+  }
+  const denied =
+    'Allow notifications for Bedside in device settings, then reopen the app.'
+  if (Notification.permission === 'denied') {
+    info.textContent = denied
+    return
+  }
+  try {
+    await navigator.serviceWorker.register('/sw.js')
+    const reg = await navigator.serviceWorker.ready
+    let sub = await reg.pushManager.getSubscription()
+    const { publicKey } = await pushApi('key')
+    let enabled = sub && (await pushApi('status', sub)).enabled
+    function display() {
+      test.hidden = !enabled
+      button.textContent = enabled ? 'Disable' : 'Enable notifications'
+      button.hidden = button.disabled = false
+      info.textContent = enabled
+        ? 'On for this device'
+        : 'Get notified when either side turns on or off.'
+    }
+    display()
+    async function toggle(remove) {
+      test.disabled = button.disabled = true
+      try {
+        if (remove) {
+          await pushApi('remove', sub)
+          enabled = false
+          await sub.unsubscribe()
+          sub = null
+          display()
+        } else {
+          if (
+            Notification.permission !== 'granted' &&
+            (await Notification.requestPermission()) !== 'granted'
+          ) {
+            info.textContent =
+              Notification.permission === 'denied'
+                ? denied
+                : 'Allow notifications to enable alerts.'
+            return
+          }
+          sub ??= await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: Uint8Array.from(
+              atob(publicKey.replaceAll('-', '+').replaceAll('_', '/') + '='),
+              (c) => c.charCodeAt(0),
+            ),
+          })
+          await pushApi('subscribe', sub)
+          enabled = true
+          display()
+          info.textContent = 'Test sent. Check your notifications.'
+        }
+      } catch {
+        info.textContent =
+          'Could not update alerts. Check notification settings and try again.'
+      } finally {
+        test.disabled = button.disabled = false
+      }
+    }
+    button.onclick = () => toggle(enabled)
+    test.onclick = () => toggle(false)
+  } catch {
+    info.textContent = 'Could not check alerts. Reload to retry.'
+  }
+}

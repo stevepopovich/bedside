@@ -200,3 +200,21 @@ article > button {
   background: #8addff;
   color: #0a1b2c;
 }
+#alerts {
+  display: block;
+  margin-top: 20px;
+}
+#alerts p {
+  margin: 6px 0;
+  font-size: 14px;
+  color: #bdc6da;
+}
+#alerts button {
+  font-size: 14px;
+  padding: 10px 12px;
+  color: #a5deff;
+}
+#alerts #test {
+  background: none;
+  padding-left: 0;
+}

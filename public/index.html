@@ -8,6 +8,7 @@
     />
     <meta name="theme-color" content="#0b101b" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <title>Bedside</title>
     <link rel="stylesheet" href="/style.css" />
     <script defer src="/app.js"></script>
@@ -35,6 +36,14 @@
         ><button data-sit="zone_a"></button><button id="skip">+1 min</button>
         <p><a href="/setup">Connect your bed</a></p>
       </aside>
+      <footer id="alerts" hidden>
+        <header>
+          <h2>Power alerts</h2>
+          <button id="enable" disabled>Checking…</button>
+        </header>
+        <p id="pushStatus" role="status">On this device</p>
+        <button id="test" hidden>Send test alert</button>
+      </footer>
       <nav hidden id="account">
         <span>Viewed from the foot of the bed</span><button>Lock</button>
       </nav>

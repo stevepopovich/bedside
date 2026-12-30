@@ -8,6 +8,7 @@ import {
   read,
   bedPresence,
   wholeBed,
+  observe,
 } from './core.js'
 function bed() {
   let state = { target: 68 },
@@ -32,7 +33,7 @@ function bed() {
 test('independent sides, cancellation and 10 minute exit', () => {
   const left = bed(),
     right = bed()
-  assert.deepEqual(left(true).command, { on: true, temp: 20 })
+  assert.deepEqual(left(true).command, { on: true })
   assert.equal(right(false).command, null)
   assert.equal(left(false, 10).view.on, true)
   assert.equal(left(true).command, null)
@@ -65,11 +66,11 @@ test('entering cancels preheat, manual on clears off', () => {
 })
 test('temperature persists without powering an empty bed', () => {
   const tick = bed()
-  assert.equal(tick(false, 1, { target: 72 }).command, null)
-  assert.equal(tick(true).command.temp, 22.2)
+  assert.deepEqual(tick(false, 1, { target: 72 }).command, { temp: 22.2 })
+  assert.equal(tick(true).view.target, 72)
   tick(true, 1, { target: 65 })
   tick(false, 11)
-  assert.equal(tick(true).command.temp, 18.3)
+  assert.equal(tick(true).view.target, 65)
 })
 test('unavailable readings cannot count toward continuous absence', () => {
   const tick = bed()
@@ -156,8 +157,12 @@ test('whole-bed occupancy distinguishes unknown from empty', () => {
 })
 test('shared session keeps both running until ten uninterrupted empty minutes', () => {
   const saved = {},
-    cfg = { targets: { zone_b: 66, zone_a: 71 } }
-  const zones = ['zone_b', 'zone_a'].map((id) => ({ id, on: false }))
+    cfg = { min: 50, max: 113, targets: { zone_b: 66, zone_a: 71 } }
+  const zones = ['zone_b', 'zone_a'].map((id) => ({
+    id,
+    on: false,
+    temp: id === 'zone_b' ? 18.9 : 21.7,
+  }))
   const tick = (t, a, b, action) => {
     const sensors = { sensor1: { status_text: a }, sensor2: { status_text: b } }
     const { changes } = wholeBed(
@@ -172,6 +177,7 @@ test('shared session keeps both running until ten uninterrupted empty minutes', 
         zones.find((z) => z.id === change.id),
         change,
       )
+    observe(saved, zones)
     return zones.map((z) => z.on)
   }
   const inBed = 'normal',
@@ -189,4 +195,84 @@ test('shared session keeps both running until ten uninterrupted empty minutes', 
   assert.deepEqual(tick(24, inBed, out), on)
   assert.deepEqual(tick(25, inBed, out, { on: false }), off)
   assert.deepEqual(tick(26, out, inBed), off)
+})
+
+import { alertText } from './push.js'
+test('combine both sides only when they change in the same reading', () => {
+  const saved = {}
+  const sample = (b, a) =>
+    observe(saved, [
+      { id: 'zone_b', on: b },
+      { id: 'zone_a', on: a },
+    ])
+  assert.deepEqual(sample(false, false), {})
+  assert.equal(alertText(sample(true, true)), 'Both sides turned on')
+  assert.deepEqual(sample(true, true), {})
+  assert.equal(alertText(sample(false, true)), 'Left side turned off')
+  assert.equal(
+    alertText(sample(true, false)),
+    'Left side turned on · Right side turned off',
+  )
+  assert.equal(alertText(sample(false, false)), 'Left side turned off')
+})
+test('migrate a shared session, respect Orion overrides, keep targets on re-entry', () => {
+  const saved = {
+    session: { running: true, last: 0 },
+    targets: { zone_b: 90, zone_a: 74 },
+  }
+  const zones = [
+    { id: 'zone_b', on: true, temp: 20 },
+    { id: 'zone_a', on: true, temp: 23.3 },
+  ]
+  const pad = { status_text: 'normal' }
+  const data = {
+    zones,
+    status: {
+      online: true,
+      sensors: { sensor1: pad, sensor2: pad },
+      zones: [{ id: 'zone_b', temp: 35 }],
+    },
+  }
+  const tick = (t) => wholeBed(saved, data, { min: 50, max: 113 }, t * minute)
+  assert.deepEqual(tick(0).event, {})
+  assert.equal(saved.targets.zone_b, 68)
+  zones[0].on = false
+  assert.deepEqual(tick(1).event, { zone_b: false })
+  pad.status_text = 'left_bed'
+  tick(2)
+  pad.status_text = 'normal'
+  assert.deepEqual(tick(3).changes, [])
+  pad.status_text = 'left_bed'
+  for (let t = 4; t < 14; t++) tick(t)
+  assert.deepEqual(tick(14).changes, [{ id: 'zone_a', on: false }])
+  zones[1].on = false
+  observe(saved, zones)
+  pad.status_text = 'normal'
+  assert.deepEqual(tick(15).changes, [
+    { id: 'zone_b', on: true },
+    { id: 'zone_a', on: true },
+  ])
+  assert.equal(saved.targets.zone_b, 68)
+})
+test('external preheat only runs the selected side for thirty minutes', () => {
+  const saved = {},
+    zones = [
+      { id: 'zone_b', on: false, temp: 20 },
+      { id: 'zone_a', on: false, temp: 20 },
+    ]
+  const pad = { status_text: 'left_bed' }
+  const tick = (t) =>
+    wholeBed(
+      saved,
+      {
+        zones,
+        status: { online: true, sensors: { sensor1: pad, sensor2: pad } },
+      },
+      { min: 50, max: 113 },
+      t * minute,
+    )
+  tick(0)
+  zones[1].on = true
+  for (let t = 1; t <= 30; t++) assert.deepEqual(tick(t).changes, [])
+  assert.deepEqual(tick(31).changes, [{ id: 'zone_a', on: false }])
 })

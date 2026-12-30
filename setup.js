@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import {
   orion,
+  celsius,
   bedPresence,
   sides,
   fahrenheit,
@@ -21,15 +22,18 @@ function preview(a) {
     samples[a.id] = a.present
   const zones = sides.map((id) => ({
     id,
-    on: !!mock.session?.running,
-    temp: id === 'zone_b' ? 20.6 : 23.3,
+    on: !!mock.sessions?.[id]?.running,
+    temp: celsius(mock.targets?.[id] ?? demo.targets[id]),
   }))
   const pad = (id) => ({ status_text: samples[id] ? 'normal' : 'left_bed' })
   const data = {
     zones,
     status: {
       online: true,
-      zones,
+      zones: zones.map((z) => ({
+        ...z,
+        temp: z.id === 'zone_b' ? 20.6 : 23.3,
+      })),
       sensors: { sensor1: pad('zone_b'), sensor2: pad('zone_a') },
     },
   }
@@ -39,6 +43,9 @@ function preview(a) {
     demo,
     Date.now() + offset,
     valid(a, demo) ? a : null,
+  )
+  mock.confirmed = Object.fromEntries(
+    sides.map((id) => [id, result.zones[id].on]),
   )
   return { ...result, demo: true, samples }
 }

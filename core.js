@@ -119,15 +119,10 @@ export function decide(previous, live, now, action) {
   } else if (now - s.empty >= 10 * minute) s.running = false
   const on = !!s.running
   const temp = celsius(s.target)
-  const command = on
-    ? !live.on ||
-      !Number.isFinite(live.temp) ||
-      Math.abs(temp - live.temp) > 0.06
-      ? { on, temp }
-      : null
-    : live.on
-      ? { on: false }
-      : null
+  const update = {}
+  if (on !== live.on) update.on = on
+  if (action?.target != null) update.temp = temp
+  const command = Object.keys(update).length ? update : null
   const until =
     s.until ??
     (!live.present && (on || s.paused) ? s.empty + 10 * minute : null)
@@ -154,29 +149,63 @@ export function valid(a, config) {
   )
 }
 
-// Both zones share the same session. Only their temperatures differ.
+// Keep a separate confirmed snapshot so an unacknowledged command never
+// masquerades as someone pressing a button in Orion.
+export function observe(saved, zones) {
+  const confirmed = (saved.confirmed ??= {})
+  const event = {}
+  for (const { id, on } of zones) {
+    if (typeof on !== 'boolean' || !sides.includes(id)) continue
+    if (id in confirmed && confirmed[id] !== on) event[id] = on
+    confirmed[id] = on
+  }
+  return event
+}
+
 export function wholeBed(saved, data, cfg, now, action) {
   const present = data ? bedPresence(data, now, (saved.clocks ??= {})) : null
   const live = sides.map((id) => data && read(data, id, present))
-  const ready = live.every(Boolean)
+  const ready = live.every(
+    (z) =>
+      z &&
+      Number.isFinite(z.temp) &&
+      fahrenheit(z.temp) >= cfg.min &&
+      fahrenheit(z.temp) <= cfg.max,
+  )
   const result = { min: cfg.min, max: cfg.max, at: now, zones: {} }
   const changes = []
   const targets = (saved.targets ??= { ...cfg.targets })
-  let session
+  const sessions = (saved.sessions ??= {})
+  const first = !saved.confirmed
+  const event = ready ? observe(saved, data.zones) : {}
   for (const [i, id] of sides.entries()) {
     const input = action?.id && action.id !== id ? null : action
+    const previous = sessions[id] ?? saved.session ?? {}
+    const effective = { ...input }
+    if (ready) {
+      targets[id] = fahrenheit(live[i].temp)
+      // Preserve a running preheat during migration. A first read is silent.
+      if (
+        effective.on == null &&
+        (id in event ||
+          (first &&
+            live[i].on !== !!previous.running &&
+            (live[i].on || previous.running)))
+      )
+        effective.on = live[i].on
+    }
     const { state, view, command } = decide(
-      { ...saved.session, target: targets[id] },
+      { ...previous, target: targets[id] },
       ready ? live[i] : null,
       now,
-      input,
+      effective,
     )
     const { target, ...timing } = state
     targets[id] = target
-    session = timing
+    sessions[id] = timing
     result.zones[id] = view
     if (command) changes.push({ id, ...command })
   }
-  saved.session = session
-  return { result, changes }
+  delete saved.session
+  return { result, changes, event }
 }

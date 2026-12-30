@@ -15,5 +15,8 @@
     "playwright-core": "^1.66.1",
     "wrangler": "^4.177.0"
   },
-  "private": true
+  "private": true,
+  "dependencies": {
+    "@block65/webcrypto-web-push": "2.0.0"
+  }
 }

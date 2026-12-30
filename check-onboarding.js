@@ -80,9 +80,45 @@ try {
   browser = await chromium.launch({ channel: 'chrome', headless: true })
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } })
   page.setDefaultTimeout(6000)
+  await page.addInitScript(() => {
+    let sub
+    Object.defineProperty(Notification, 'permission', { get: () => 'granted' })
+    const manager = {
+      getSubscription: async () => sub,
+      subscribe: async ({ applicationServerKey }) => {
+        if (applicationServerKey.length !== 65) throw Error()
+        sub = {
+          endpoint: 'https://fcm.googleapis.com/test',
+          unsubscribe: async () => {
+            sub = null
+          },
+        }
+        return sub
+      },
+    }
+    Object.defineProperty(navigator, 'serviceWorker', {
+      value: {
+        register: async () => {},
+        ready: Promise.resolve({ pushManager: manager }),
+      },
+    })
+  })
+  let enabled = false,
+    tests = 0
   await page.route('https://bed.test/**', async (route) => {
     const req = route.request(),
       path = new URL(req.url()).pathname
+    if (path === '/api/push') {
+      const { op } = req.postDataJSON()
+      if (op === 'subscribe') {
+        enabled = true
+        tests++
+      }
+      if (op === 'remove') enabled = false
+      return route.fulfill({
+        json: { publicKey: Buffer.alloc(65).toString('base64url'), enabled },
+      })
+    }
     if (path === '/api') {
       const res = await mf.dispatchFetch(url, {
         method: req.method(),
@@ -128,12 +164,28 @@ try {
   await worker.scheduled()
   assert.deepEqual(writes, [
     [
-      { id: 'zone_b', on: true, temp: 18.3 },
-      { id: 'zone_a', on: true, temp: 22.2 },
+      { id: 'zone_b', on: true },
+      { id: 'zone_a', on: true },
     ],
   ])
   await page.reload()
   await page.getByText('Bed occupied').waitFor()
+  await click('Enable notifications')
+  await page.getByText('Test sent.', { exact: false }).waitFor()
+  await click('Send test alert')
+  await page.waitForSelector('#test:enabled')
+  assert.equal(tests, 2)
+  await click('Disable')
+  await page.getByText('Enable notifications').waitFor()
+  assert.equal(enabled, false)
+  zones[0].on = false
+  await worker.scheduled()
+  await page.reload()
+  await page.getByText('Left side on', { exact: true }).waitFor()
+  await page.getByText('All off').waitFor()
+  await page.getByText('Enable notifications').waitFor()
+  assert.equal(await page.evaluate(() => document.body.scrollWidth), 390)
+  await page.screenshot({ path: 'screenshots/mixed.png', fullPage: true })
   console.log('Browser onboarding and scheduled automation passed')
 } finally {
   await browser?.close()

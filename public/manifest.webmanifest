@@ -1,0 +1,9 @@
+{
+  "name": "Bedside",
+  "short_name": "Bedside",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b101b",
+  "theme_color": "#0b101b",
+  "icons": [{"src":"/moon.svg","sizes":"any","type":"image/svg+xml"}]
+}
