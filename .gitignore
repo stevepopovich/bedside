@@ -1,0 +1,12 @@
+node_modules/
+.wrangler/
+.npm-cache/
+.private/
+.dev.vars*
+.env*
+dist/
+.DS_Store
+*.log
+secrets.json
+orion-week*.json
+screenshots/

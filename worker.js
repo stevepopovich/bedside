@@ -1,0 +1,98 @@
+import { DurableObject } from 'cloudflare:workers'
+import { sides, wholeBed, valid, orion } from './core.js'
+const reply = (value, status = 200) =>
+  Response.json(value, { status, headers: { 'Cache-Control': 'no-store' } })
+const bed = (env) => env.BED.getByName('bed-v1')
+export default {
+  async scheduled(_, env) {
+    if (env.CONFIG) await bed(env).run(null, true)
+  },
+  async fetch(req, env) {
+    const url = new URL(req.url)
+    if (url.pathname !== '/api') {
+      const res = await env.ASSETS.fetch(req)
+      const headers = new Headers(res.headers)
+      headers.set('Referrer-Policy', 'no-referrer')
+      headers.set(
+        'Content-Security-Policy',
+        "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+      )
+      return new Response(res.body, { status: res.status, headers })
+    }
+    const token = req.headers.get('Authorization')
+    if (
+      !env.ACCESS ||
+      !env.CONFIG ||
+      !token ||
+      token !== 'Bearer ' + env.ACCESS
+    )
+      return reply({}, 401)
+    if (req.method === 'GET') return reply(await bed(env).run(null, false))
+    if (req.method !== 'POST' || req.headers.get('Origin') !== url.origin)
+      return reply({}, 403)
+    const a = await req.json().catch(() => null)
+    if (!valid(a, JSON.parse(env.CONFIG))) return reply({}, 400)
+    return reply(await bed(env).run(a, true))
+  },
+}
+export class Bed extends DurableObject {
+  // Serialize phone actions with the minute tick so an old read cannot undo a manual override.
+  async run(action, tick) {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const cfg = JSON.parse(this.env.CONFIG)
+      const store = this.ctx.storage
+      const key = cfg.device + ':whole'
+      const saved = (await store.get(key)) ?? {}
+      if (!tick && saved.at && Date.now() - saved.at < 90000)
+        return saved.result
+      const path = '/' + encodeURIComponent(cfg.device)
+      const call = (suffix = '', body) =>
+        orion(this.env.ORION_API_KEY, path + suffix, body)
+      let failure
+      const data = await call().catch((e) => {
+        failure = /^Orion HTTP [0-9]+$/.test(e.message)
+          ? e.message
+          : 'Orion unreachable'
+        return null
+      })
+      const now = Date.now()
+      const { result, changes } = wholeBed(saved, data, cfg, now, action)
+      result.lastScheduledCheck =
+        tick && !action ? now : (saved.lastScheduledCheck ?? null)
+      if (failure) result.error = failure
+      else if (!data?.status?.online) result.error = 'Bed offline'
+      else if (result.zones.zone_a.unavailable)
+        result.error = 'Waiting for fresh sensor readings'
+      if (!tick) {
+        // Preserve clock samples on startup without advancing automation from a page view.
+        const original = (await store.get(key)) ?? {}
+        await store.put(key, { ...original, clocks: saved.clocks ?? {} })
+        for (const id of sides)
+          if (!result.zones[id].unavailable)
+            result.zones[id].on = data.zones.find((z) => z.id === id).on
+      }
+      if (tick) {
+        saved.lastScheduledCheck = result.lastScheduledCheck
+        saved.at = 0
+        await store.put(key, saved)
+        if (changes.length) {
+          try {
+            const response = await call('/zones', { zones: changes })
+            for (const change of changes) {
+              const actual = response.zones?.find((z) => z.id === change.id)
+              if (
+                actual?.on !== change.on ||
+                (change.on && !(Math.abs(actual.temp - change.temp) < 0.1))
+              )
+                result.zones[change.id].unavailable = true
+            }
+          } catch {
+            for (const { id } of changes) result.zones[id].unavailable = true
+          }
+        }
+        await store.put(key, { ...saved, at: now, result })
+      }
+      return result
+    })
+  }
+}

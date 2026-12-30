@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Check your bed</title
+  ><link rel="stylesheet" href="/style.css" />
+  <main>
+    <small>ORION &nbsp; / &nbsp; LOCAL SETUP</small>
+    <h1>Check your bed</h1>
+    <p>
+      Set each side’s preferred temperature in Orion, then turn both sides off.
+      Leave the hub plugged in.
+    </p>
+    <p>
+      Create a
+      <a
+        href="https://docs.orionsleep.com/api-keys"
+        target="_blank"
+        rel="noreferrer"
+        >personal Orion API key</a
+      >. This check only reads your bed. The key stays in memory until both
+      sensors pass, then saves to a private file on this Mac for deployment.
+    </p>
+    <form>
+      <input
+        type="password"
+        aria-label="Orion API key"
+        placeholder="os_…"
+        autocomplete="off"
+        required
+      /><button>Connect to Orion</button>
+    </form>
+    <p role="status"></p>
+    <p>
+      Leave the whole bed empty during setup. Either sensor starts both sides.
+      Left and right are viewed from the foot of the bed.
+    </p>
+    <a href="/">Try the simulated controls</a>
+  </main>
+  <script>
+    const form = document.querySelector('form'),
+      input = form.querySelector('input'),
+      button = form.querySelector('button'),
+      statusBox = document.querySelector('[role=status]')
+    form.onsubmit = async (e) => {
+      e.preventDefault()
+      button.disabled = true
+      try {
+        const msg = await (
+          await fetch('/probe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ key: input.value }),
+          })
+        ).json()
+        statusBox.textContent = msg
+        if (msg.startsWith('Leave both')) {
+          input.value = ''
+          input.required = false
+          input.hidden = true
+          button.textContent = 'Check sensors'
+        }
+        if (msg.startsWith('Verified')) form.hidden = true
+      } catch {
+        statusBox.textContent = 'Local connection failed. Restart setup.'
+      } finally {
+        button.disabled = false
+      }
+    }
+  </script>
+</html>

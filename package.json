@@ -1,0 +1,19 @@
+{
+  "name": "bedside",
+  "version": "1.0.0",
+  "description": "Whole-bed occupancy control for Orion Sleep on Cloudflare Workers",
+  "scripts": {
+    "test": "node --test *.test.js",
+    "start": "node setup.js",
+    "ship": "node ship.js",
+    "integration": "wrangler deploy --dry-run --outdir dist && node integration.js"
+  },
+  "keywords": [],
+  "author": "",
+  "type": "module",
+  "devDependencies": {
+    "playwright-core": "^1.66.1",
+    "wrangler": "^4.177.0"
+  },
+  "private": true
+}

@@ -1,0 +1,73 @@
+# Bedside
+
+Bedside turns on both sides of an Orion Sleep bed when either sensor detects someone. Each side holds its own saved temperature. A Cloudflare Worker checks the bed once a minute, so the automation runs even when your phone is off.
+
+<img src="docs/demo.png" alt="Bedside phone interface with simulated occupancy, shared power and two temperature controls" width="300">
+
+## How it works
+
+| Event | Bedside's response |
+| --- | --- |
+| Someone gets in | Start both sides at their saved targets. |
+| Someone changes a temperature | Remember it for that side across sessions. |
+| Both sensors report empty | Start a 10-minute countdown. Cancel it if anyone returns. |
+| You tap Off | Keep the bed off until it has been empty for 10 minutes and someone returns, or you tap On. |
+| You tap On while the bed is empty | Preheat or cool for up to 30 minutes. Switch to normal operation on entry. |
+
+The controls use Fahrenheit. Left and right are viewed from the foot of the bed. Sensor overlap makes individual occupancy unreliable, so power is shared. The Worker stores the targets and current session in a Durable Object.
+
+## Try the simulator
+
+Use Node.js 24 and npm. The demo runs on your computer with simulated readings. It needs no account or API key.
+
+```sh
+git clone https://github.com/stevepopovich/bedside.git
+cd bedside
+npm ci
+npm start
+```
+
+Open [the demo](http://127.0.0.1:8743/) and try leaving both sides empty. Use **+1 min** to advance the timer.
+
+## Connect your own bed
+
+1. Set both targets in Orion, turn both sides off and leave the hub online. Setup currently expects one two-zone bed on the account.
+2. Create a [personal Orion key](https://docs.orionsleep.com/api-keys). With the bed empty, enter it on the [local setup page](http://127.0.0.1:8743/setup). Wait at least 15 seconds and check the sensors again. Setup uses read-only requests.
+3. Check both saved temperatures. Setup writes the Orion key, configuration and a separate random app access key to `.private/secrets.json`. Keep this directory private. Never share it in a bug report.
+4. Review weekly schedules, alarms, one-night overrides, timeline events and Orion Intelligence. They can conflict with Bedside. Plan for alternate alarms if disabling schedules.
+5. In a second terminal in the same directory, sign in to Cloudflare and check that the Worker name in `wrangler.jsonc` is available in your account.
+
+```sh
+npx wrangler login
+npx wrangler whoami
+npm run ship -- --activate
+```
+
+**Deployment activates automatic control.** The command uploads the app and the three secrets to your Cloudflare account. Open the HTTPS address Wrangler prints. You can now stop the local simulator.
+
+Unlock the app with the **ACCESS** value from your private file. On macOS, run `Copy Bedside Access.command` to copy it. Only share it with people who should see occupancy and control the bed. The browser remembers it until you tap Lock. To revoke access, replace ACCESS with a new random key and redeploy.
+
+## Verify and manage schedules
+
+Set `BEDSIDE_URL` to your own trusted Worker origin before running the live checks. These tools send the app access key to that address.
+
+```sh
+export BEDSIDE_URL='https://your-worker.your-subdomain.workers.dev'
+node check-live.js
+node schedules.js
+```
+
+The live check requires Google Chrome. It checks sign-in, reload and lock without sending power commands. Verify on the bed that both sides start on entry and stop after a sustained absence.
+
+For a bed with two schedules and permission to manage both, `node schedules.js backup` saves a private snapshot. After checking the backup and alarms, `node schedules.js disable` disables both weekly schedules. For rollback, remove the cron trigger, turn off both sides in Orion and run `node schedules.js restore` to restore the original weekly enabled flags. The restore command leaves later temperature and phase edits intact.
+
+## Limits
+
+This independent project depends on [Orion’s API](https://docs.orionsleep.com/api/devices), internet access and fresh sensor data. Sensor status fields can vary by firmware. Detection and polling add delay. Uncertain readings interrupt the vacancy countdown, so the bed can stay on during an outage. Use Orion directly if readings are unavailable.
+
+## Local tests
+
+- `npm test` checks occupancy, timers, shared power and saved targets.
+- `node check-setup.js` checks setup with simulated Orion responses.
+- `npm run integration` runs the packaged Worker in a local Cloudflare emulator.
+- `node check-browser.js` tests the mobile layout with Chrome and a fresh demo server running.
