@@ -9,18 +9,30 @@ Bedside turns on both sides of an Orion Sleep bed when either sensor detects som
 You need one two-zone Orion bed, a Cloudflare account and a GitHub or GitLab account. Everything runs in your own Cloudflare account. No terminal or home server is needed.
 
 1. **Prepare the bed.** Set your preferred temperatures in Orion, turn both sides off and leave the hub online. Create a [personal Orion API key](https://docs.orionsleep.com/api-keys) and copy it while it’s visible.
-2. **Tap Deploy to Cloudflare above.** Sign in, connect your Git account and let Cloudflare create your copy. Enter the two secrets below and deploy. Keep the default build settings.
-3. **Open your new `workers.dev` link.** Enter the password you chose for `ACCESS`. Leave the bed empty while Bedside finds the bed and checks both sensors.
-4. **Confirm the temperatures.** Review any Orion schedules, alarms and automatic adjustments that might change the temperature. Bedside leaves them unchanged. Tap **Enable automation** and save the page to your phone’s home screen.
+2. **Tap Deploy to Cloudflare above.** Sign in and connect your Git account. If GitHub sends you back to **Select a repository**, return to this README and tap the deploy button again. The setup form should now list your Git account.
+3. **Check the privacy setting before you deploy.** Select **Create private Git repository**. Cloudflare left this unchecked in our test. Choose a project name you haven’t used before so you don’t accidentally target an existing Worker.
+4. **Enter both secrets** in Cloudflare using the table below. Keep the default build and deploy commands, then tap **Deploy**.
 
 | Cloudflare secret | What to enter |
 | --- | --- |
-| `ORION_API_KEY` | The key you copied from Orion. Enter it only in your own Cloudflare secrets. |
-| `ACCESS` | A new, separate password for Bedside. Use a password manager to generate and save at least 16 random letters and digits. |
+| `ORION_API_KEY` | The key you copied from Orion. Bedside uses it to communicate with your bed. |
+| `ACCESS` | A separate password you’ll use to unlock Bedside. Use a password manager to generate and save at least 16 random letters and digits. |
 
-**Missing a prompt?** Open your Worker in Cloudflare, go to **Settings → Variables and Secrets**, add the two values as **Secret**, then deploy again. Keep both out of GitHub. Anyone with the app password can see occupancy and control the bed.
+Keep both values out of GitHub, even in a private repository. Anyone with the app password can see occupancy and control the bed.
 
-Cloudflare may take [up to 15 minutes](https://developers.cloudflare.com/workers/configuration/cron-triggers/) to start the automatic checks. The first-run screen only reads Orion until you confirm. If you rely on Orion alarms, arrange another alarm before disabling any schedules.
+### Turn on automation
+
+1. Open the new `workers.dev` link after the build succeeds. Enter your **`ACCESS` password** and tap **Unlock controls**.
+2. Leave the bed empty with both sides off and the hub online. Bedside checks for fresh readings every 15 seconds during setup. Once both sensors report empty, confirm the starting temperatures. Left and right are viewed from the foot of the bed.
+3. Review Orion schedules and automatic adjustments that could change your temperatures. Bedside leaves them unchanged. If you rely on Orion alarms, arrange another alarm before disabling schedules.
+4. Tap **Enable automation**. An empty bed should show **Auto start ready**. Save the page to your phone’s home screen.
+
+### First-time setup tips
+
+- **GitHub asks for repository access.** We tested **Only select repositories** with an empty private repository. Cloudflare created a separate copy for Bedside and automatically added it to the selection. Pushes to your copy’s main branch trigger a new deployment.
+- **A secret is missing or Orion rejects the key.** In your Cloudflare Worker, open **Settings → Variables and Secrets**. Add or update the affected value as a **Secret**, then deploy again.
+- **The new link shows a 404 or a secure connection error.** Wait a few minutes and reopen the same link. We saw this while Cloudflare was setting up the address.
+- **The controls work but the bed hasn’t started automatically.** Cloudflare can take [up to 15 minutes](https://developers.cloudflare.com/workers/configuration/cron-triggers/) to start scheduled checks. After that, get into bed and look for **Bed occupied** and **Both sides on**. Allow time for the sensors to respond and the next one-minute check to run.
 
 <img src="docs/first-run.png" alt="Confirm the two starting temperatures before enabling automation" width="280"> <img src="docs/demo.png" alt="Simulated whole-bed controls and separate temperature targets" width="280">
 
@@ -34,7 +46,7 @@ Cloudflare may take [up to 15 minutes](https://developers.cloudflare.com/workers
 | You tap Off | Keep the bed off until it has been empty for 10 minutes and someone returns, or you tap On. |
 | You tap On while the bed is empty | Preheat or cool for up to 30 minutes. Switch to normal operation on entry. |
 
-The controls use Fahrenheit. Left and right are viewed from the foot of the bed. Sensor overlap makes individual occupancy unreliable, so power is shared. The Worker stores the targets and current session in a Durable Object.
+The controls use Fahrenheit. Sensor overlap makes individual occupancy unreliable, so power is shared. The Worker stores the targets and current session in a Durable Object.
 
 ## Optional developer setup
 
